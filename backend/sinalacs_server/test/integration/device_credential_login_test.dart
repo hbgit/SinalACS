@@ -397,4 +397,198 @@ void main() {
       expect(auditRows.single.userId.uuid, _patientId);
     });
   });
+
+  withServerpod('Dada a recuperação de acesso (C-12)', (sessionBuilder, endpoints) {
+    setUp(() => AlertRuntime.instance.overrideConfig(_devConfig()));
+    tearDown(() => AlertRuntime.instance.overrideConfig(null));
+
+    const deviceIdB = '00000000-0000-4000-8000-0000000000b2';
+    // Base64url sem padding de 43 caracteres (32 bytes), como o formato exige.
+    const deviceSecretB = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';
+
+    test(
+        'reemissão revoga o aparelho anterior e o novo convite reusa o identificador e o histórico',
+        () async {
+      final session = sessionBuilder.build();
+      await _seed(session);
+
+      // Aparelho A conclui o convite e entra.
+      final tokenA = await _invite(endpoints, sessionBuilder);
+      final enrollmentA = await _enroll(endpoints, sessionBuilder, tokenA);
+      expect(
+        AlertRuntime.instance.auth.verifyToken(enrollmentA.accessToken)!.id,
+        _patientId,
+      );
+      // Login real do aparelho A: grava `lastUsedAt` (LGPD-RT06).
+      await endpoints.auth.loginDevice(
+        sessionBuilder,
+        deviceId: _deviceId,
+        deviceSecret: _deviceSecret,
+      );
+
+      // Histórico do titular: uma triagem registrada com o aparelho A.
+      await endpoints.triage.evaluate(
+        sessionBuilder,
+        accessToken: enrollmentA.accessToken,
+        chestPain: false,
+        difficultyBreathing: false,
+        fever: false,
+        persistentVomiting: false,
+        bleeding: false,
+        severeWeakness: false,
+      );
+      expect(
+        await TriageSession.db.count(
+          session,
+          where: (t) => t.patientId.equals(UuidValue.fromString(_patientId)),
+        ),
+        1,
+      );
+
+      // Reemissão do convite (aparelho perdido, confirmação presencial).
+      final tokenB = await _invite(endpoints, sessionBuilder);
+
+      // A credencial do aparelho anterior é recusada logo após a reemissão,
+      // com a MESMA recusa uniforme das demais causas.
+      await expectLater(
+        endpoints.auth.loginDevice(
+          sessionBuilder,
+          deviceId: _deviceId,
+          deviceSecret: _deviceSecret,
+        ),
+        throwsA(isA<DeviceCredentialException>().having(
+          (e) => e.message,
+          'message',
+          'Credencial inválida ou revogada.',
+        )),
+      );
+
+      // A revogação ficou na linha, com o instante da reemissão, e o
+      // lastUsedAt do último login válido não é tocado por um login recusado.
+      final credencialA = await PatientDeviceCredential.db.findFirstRow(
+        session,
+        where: (t) => t.deviceId.equals(_deviceId),
+      );
+      expect(credencialA!.revokedAt, isNotNull);
+      final ultimoUsoA = credencialA.lastUsedAt;
+      expect(ultimoUsoA, isNotNull);
+      final aposRecusa = await PatientDeviceCredential.db.findFirstRow(
+        session,
+        where: (t) => t.deviceId.equals(_deviceId),
+      );
+      expect(aposRecusa!.lastUsedAt, ultimoUsoA);
+
+      // O aparelho B conclui o convite novo: MESMO identificador, credencial
+      // nova viva, e o aparelho B entra.
+      final enrollmentB = await _enroll(
+        endpoints,
+        sessionBuilder,
+        tokenB,
+        deviceId: deviceIdB,
+        deviceSecret: deviceSecretB,
+      );
+      expect(
+        AlertRuntime.instance.auth.verifyToken(enrollmentB.accessToken)!.id,
+        _patientId,
+      );
+      final loginB = await endpoints.auth.loginDevice(
+        sessionBuilder,
+        deviceId: deviceIdB,
+        deviceSecret: deviceSecretB,
+      );
+      expect(AlertRuntime.instance.auth.verifyToken(loginB.accessToken)!.id,
+          _patientId);
+
+      // Estado final das credenciais: A revogada, B viva — e só B loga.
+      final todas = await PatientDeviceCredential.db.find(
+        session,
+        where: (t) =>
+            t.patientId.equals(UuidValue.fromString(_patientId)),
+      );
+      expect(todas, hasLength(2));
+      final porAparelho = {for (final c in todas) c.deviceId: c.revokedAt};
+      expect(porAparelho[_deviceId], isNotNull);
+      expect(porAparelho[deviceIdB], isNull);
+
+      // O histórico continua do mesmo identificador pseudônimo: a triagem de
+      // A e os consentimentos das duas conclusões (append-only).
+      expect(
+        await TriageSession.db.count(
+          session,
+          where: (t) => t.patientId.equals(UuidValue.fromString(_patientId)),
+        ),
+        1,
+      );
+      final consentimentos = await ConsentLog.db.find(
+        session,
+        where: (t) => t.userId.equals(UuidValue.fromString(_patientId)),
+      );
+      expect(consentimentos, hasLength(8));
+      expect(consentimentos.every((c) => c.userId.uuid == _patientId), isTrue);
+    });
+
+    test('a reemissão invalida o convite pendente anterior', () async {
+      final session = sessionBuilder.build();
+      await _seed(session);
+
+      final tokenA = await _invite(endpoints, sessionBuilder);
+      final tokenB = await _invite(endpoints, sessionBuilder);
+
+      // O QR antigo morreu na reemissão: consumi-lo depois recusaria e
+      // recriaria o acesso recém-encerrado.
+      await expectLater(
+        _enroll(endpoints, sessionBuilder, tokenA),
+        throwsA(isA<EnrollmentException>()),
+      );
+
+      final result = await _enroll(endpoints, sessionBuilder, tokenB);
+      expect(result.accessToken, isNotEmpty);
+
+      final pendentes = await EnrollmentToken.db.count(
+        session,
+        where: (t) =>
+            t.patientId.equals(UuidValue.fromString(_patientId)) &
+            t.consumedAt.equals(null),
+      );
+      expect(pendentes, 0);
+    });
+
+    test('conta anonimizada não recebe convite novo', () async {
+      final session = sessionBuilder.build();
+      await _seed(session);
+
+      // A exclusão atendida (#42) anonimiza a conta: cpfHash com o prefixo
+      // `removed:`. A reemissão não pode ressuscitar esse acesso.
+      final paciente = await User.db.findFirstRow(
+        session,
+        where: (t) => t.id.equals(UuidValue.fromString(_patientId)),
+      );
+      await User.db.updateRow(
+        session,
+        paciente!.copyWith(cpfHash: 'removed:00000000-0000-4000-8000-000000000000'),
+      );
+
+      final login = await endpoints.auth.developmentLogin(sessionBuilder, role: 'acs');
+      await expectLater(
+        endpoints.onboarding.generateEnrollmentToken(
+          sessionBuilder,
+          accessToken: login.accessToken,
+          patientId: _patientId,
+        ),
+        throwsA(isA<AlertPermissionException>().having(
+          (e) => e.message,
+          'message',
+          'Paciente removido não pode receber convite.',
+        )),
+      );
+
+      expect(
+        await EnrollmentToken.db.count(
+          session,
+          where: (t) => t.patientId.equals(UuidValue.fromString(_patientId)),
+        ),
+        0,
+      );
+    });
+  });
 }

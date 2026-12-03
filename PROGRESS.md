@@ -2076,9 +2076,9 @@ Branch `feat/issue-128-login-convite-pin`. **Estado:** entregue na PR #157.
 - **Root em aparelho em funcionamento** pode ler o envelope cifrado e testar
   PINs offline (o PIN é curto por usabilidade); a mitigação de evolução é
   `setUserAuthenticationRequired` no Keystore, registrada como dívida.
-- **Recuperação de acesso** (aparelho perdido) segue em C-12 (#133): reemissão
-  do convite invalida a credencial anterior — o `revokedAt` da tabela já
-  existe para isso.
+- **Recuperação de acesso** (aparelho perdido) foi entregue na C-12 (#133) —
+  ver a seção própria abaixo: a reemissão do convite revoga a credencial
+  anterior (`revokedAt`, que a tabela já tinha para isso).
 - **Resposta perdida do `completeEnrollment`** (o servidor fez o commit e a
   rede caiu): o app só destrói a credencial local na recusa definitiva do
   convite. Num resultado desconhecido (rede, timeout, 5xx) ele tenta
@@ -2087,4 +2087,54 @@ Branch `feat/issue-128-login-convite-pin`. **Estado:** entregue na PR #157.
   pelo convite). Se o app morrer nesse meio, a tela inicial abre no PIN, e o
   login resolve sozinho: entra se o commit aconteceu, ou recusa, descarta e
   volta ao convite (não consumido). Testes em `onboarding_flow_test.dart`.
+
+## Recuperação de acesso (C-12, #133) — 2026-11-28
+
+Branch `feat/issue-133-recuperacao-acesso`. **Estado:** em desenvolvimento nesta
+branch.
+
+- **O que mudou.** Reemitir um convite (`onboarding.generateEnrollmentToken`)
+  virou a recuperação de acesso do RF24: a geração abre uma transação que, de
+  uma vez, (1) revoga as credenciais de dispositivo vivas do titular
+  (`patient_device_credentials.revokedAt`, a mesma coluna da exclusão atendida
+  #42), (2) apaga os convites pendentes do titular (`enrollment_tokens` com
+  `consumedAt IS NULL`) e (3) grava o convite novo — tudo ou nada. O convite
+  novo continua vinculado ao MESMO identificador pseudônimo; nada de usuário
+  ou paciente novo, então o histórico (triagens, consentimentos, alertas)
+  segue do mesmo `users.id`/`patients.id`. A conta anonimizada por exclusão
+  atendida é recusada com `AlertPermissionException` — a reemissão não
+  ressuscita acesso que a #42 cortou.
+- **Concorrência.** `replacePendingToken` (reemissão) e `consumeIfValid`
+  (conclusão) tomam o advisory lock por titular (`lockNamespaceEnrollment`),
+  além do `UPDATE` condicional que já serializava dois usos do mesmo token.
+  Assim, uma conclusão em voo não cria credencial viva depois de a revogação
+  passar, e duas reemissões concorrentes não deixam dois convites pendentes.
+  O teste de corrida (rollback desligado) prova as duas reemissões: um token
+  só.
+- **Apps.** O app do ACS confirma presencialmente antes de reemitir
+  (`invite_screen.dart`): o diálogo avisa que o acesso do aparelho atual será
+  encerrado. O app do paciente não mudou de comportamento — a recusa de
+  credencial (`credentialRefused`) já descartava a cópia local e devolvia a
+  tela ao convite; comentários atualizados para a C-12.
+- **Testes.** Unitários em `onboarding_service_test.dart` (revogação só do
+  titular, pendente antigo morre, anonimizado recusado sem efeito colateral,
+  reemissão + conclusão reusa o identificador com a credencial antiga
+  revogada). Integração em `device_credential_login_test.dart` (aceite
+  completo: reemissão → login antigo recusado → aparelho novo entra com o
+  mesmo id e o histórico intacto; convite pendente anterior invalidado; conta
+  anonimizada recusada) e `onboarding_endpoint_test.dart` (corrida).
+
+**Riscos residuais e limites (documentados, critério de aceite 3).**
+- **JWT não é revogado:** um token emitido antes da reemissão continua aceito
+  até expirar (máx. 1 h, `patientSessionLifetime`) — a C-12 considera isso
+  opcional. O corte real é o próximo `auth.loginDevice`, que recusa com a
+  mesma `DeviceCredentialException` das demais causas.
+- **Aparelho perdido que nunca mais se conecta** não é alcançado pela
+  revogação; nele, o que protege os dados é só a cifra local com PIN (RNF03).
+  A limpeza local na recusa é da credencial — lembretes e a trilha local de
+  eventos não são apagados remotamente (o caminho de eliminação é a C-10).
+- **Resposta perdida na reemissão:** o aparelho anterior já foi revogado
+  quando o ACS gera o convite; se a resposta se perder, o ACS gera outro
+  convite (o anterior morre na nova reemissão). O diálogo de confirmação
+  existe justamente para a reemissão nunca ser acidental.
 

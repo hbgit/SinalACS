@@ -22,7 +22,10 @@ fields:
   createdByAcsId: UuidValue, relation(parent=acs)
   createdAt: DateTime
   expiresAt: DateTime
-  ### Marca o consumo atômico. `null` = ainda válido para uso.
+  ### Marca o consumo atômico. `null` = ainda válido para uso. Na reemissão
+### (C-12, #133), os pendentes do mesmo titular são apagados na mesma
+### transação do novo convite e da revogação da credencial anterior — um
+### convite antigo ainda válido não pode recriar o acesso recém-encerrado.
   consumedAt: DateTime?
 indexes:
   enrollment_tokens_token_hash_key:

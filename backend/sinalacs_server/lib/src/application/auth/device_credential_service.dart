@@ -65,6 +65,12 @@ abstract interface class DeviceCredentialStore {
   /// Atualiza `lastUsedAt` do login bem-sucedido (LGPD-RT06: retenção do
   /// acesso do titular).
   Future<void> touchLastUsed(String deviceId, DateTime at);
+
+  /// Revoga todas as credenciais vivas do titular (C-12, #133): a reemissão
+  /// de convite encerra o acesso do aparelho anterior no próximo
+  /// `auth.loginDevice`. Só afeta linhas com `revokedAt IS NULL` — uma
+  /// credencial já revogada mantém o instante da primeira revogação.
+  Future<void> revokeAllForPatient(String patientId, DateTime at);
 }
 
 /// Login do participante por credencial de dispositivo (RF24, C-05).
