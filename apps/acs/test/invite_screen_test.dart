@@ -37,6 +37,14 @@ Future<void> tapKey(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
+/// Gera o convite passando pela confirmação presencial (C-12): toca em
+/// "Gerar convite" e confirma o diálogo que avisa sobre o acesso do aparelho
+/// anterior.
+Future<void> gerarConvite(WidgetTester tester) async {
+  await tapKey(tester, 'generate_invite_button');
+  await tapKey(tester, 'invite_confirm_button');
+}
+
 FakeAcsBackend backendComPacientes() => FakeAcsBackend()
   ..patients = [
     MicroAreaPatient(
@@ -80,13 +88,47 @@ void main() {
     );
 
     await tapKey(tester, 'invite_patient_${syntheticPatientId(6)}');
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
 
     expect(backend.inviteCalls, [syntheticPatientId(6)]);
     expect(find.byType(QrImageView), findsOneWidget);
     expect(find.byKey(const Key('invite_expires_at')), findsOneWidget);
     expect(find.textContaining('Válido até'), findsOneWidget);
     expect(find.text('convite-sintetico-1'), findsOneWidget);
+  });
+
+  testWidgets('cancelar a confirmação não chama o servidor nem mostra QR', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final backend = backendComPacientes();
+    await tester.pumpWidget(
+      SinalAcsApp(
+        backend: backend,
+        feedBuilder: (queue) => FakeAlertFeed(queue),
+      ),
+    );
+    await entrar(tester);
+    await abrirConvite(tester);
+
+    await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
+    await tapKey(tester, 'generate_invite_button');
+
+    // O diálogo da confirmação presencial avisa sobre o aparelho anterior.
+    expect(
+      find.text('Gerar convite para Fulano de Tal?'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('o acesso daquele aparelho será encerrado'),
+        findsOneWidget);
+
+    await tapKey(tester, 'invite_confirm_cancel');
+
+    expect(backend.inviteCalls, isEmpty);
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.byKey(const Key('invite_error')), findsNothing);
   });
 
   testWidgets('gerar de novo substitui o convite exibido', (tester) async {
@@ -104,8 +146,8 @@ void main() {
     await abrirConvite(tester);
 
     await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
-    await tapKey(tester, 'generate_invite_button');
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
+    await gerarConvite(tester);
 
     expect(backend.inviteCalls, hasLength(2));
     expect(find.text('convite-sintetico-2'), findsOneWidget);
@@ -129,7 +171,7 @@ void main() {
     await abrirConvite(tester);
 
     await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
     expect(find.byType(QrImageView), findsOneWidget);
 
     await tapKey(tester, 'invite_patient_${syntheticPatientId(6)}');
@@ -159,6 +201,10 @@ void main() {
 
     await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
     await tester.tap(find.byKey(const Key('generate_invite_button')));
+    await tester.pump();
+    // Confirmação presencial sem pumpAndSettle: o pedido vai ficar preso no
+    // gate, e a troca de paciente precisa acontecer com ele em voo.
+    await tester.tap(find.byKey(const Key('invite_confirm_button')));
     await tester.pump();
     await tapKey(tester, 'invite_patient_${syntheticPatientId(6)}');
 
@@ -196,7 +242,7 @@ void main() {
     await abrirConvite(tester);
 
     await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
 
     expect(find.byKey(const Key('invite_error')), findsOneWidget);
     expect(
@@ -271,7 +317,7 @@ void main() {
     await entrar(tester);
     await abrirConvite(tester);
     await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
     expect(find.byType(QrImageView), findsOneWidget);
 
     await tester.pump(const Duration(minutes: 15, seconds: 1));
@@ -280,7 +326,7 @@ void main() {
     expect(find.byKey(const Key('invite_token_text')), findsNothing);
     expect(find.byKey(const Key('invite_expired')), findsOneWidget);
 
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
     expect(find.byType(QrImageView), findsOneWidget);
     expect(find.byKey(const Key('invite_expired')), findsNothing);
   });
@@ -296,7 +342,7 @@ void main() {
     await entrar(tester);
     await abrirConvite(tester);
     await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
     await tapKey(tester, 'invite_patient_${syntheticPatientId(6)}');
 
     await tester.pump(const Duration(minutes: 16));
@@ -319,7 +365,7 @@ void main() {
     await entrar(tester);
     await abrirConvite(tester);
     await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
 
     expect(find.byType(QrImageView), findsOneWidget);
     expect(find.byKey(const Key('invite_expired')), findsNothing);
@@ -339,7 +385,7 @@ void main() {
     await entrar(tester);
     await abrirConvite(tester);
     await tapKey(tester, 'invite_patient_${syntheticPatientId(5)}');
-    await tapKey(tester, 'generate_invite_button');
+    await gerarConvite(tester);
     expect(find.byType(QrImageView), findsOneWidget);
 
     await tester.pump(const Duration(minutes: 15, seconds: 1));

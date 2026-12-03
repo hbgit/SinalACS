@@ -112,6 +112,9 @@ void main() {
 
   testWidgets('recusa do servidor à credencial descarta a cópia local e volta ao convite',
       (tester) async {
+    // Mesmo desfecho de um aparelho cuja credencial foi revogada pela
+    // reemissão do convite (C-12, #133): a cópia local nunca mais entra, e a
+    // tela oferece o convite para a recuperação.
     final backend = FakePatientBackend(
       loginDeviceFailure: const BackendFailure(
         'Credencial inválida ou revogada.',

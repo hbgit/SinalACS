@@ -387,7 +387,10 @@ const _termsCheckTimeout = Duration(seconds: 3);
 ///
 /// O fluxo não tem campo de CPF, telefone nem e-mail — o login do piloto não
 /// coleta nenhum dos três (P-10, RNF09). Esqueceu o PIN: descarte a cópia
-/// local e peça um convite novo (a recuperação formal é a C-12).
+/// local e peça um convite novo. Desde a C-12 (#133), o convite novo revoga
+/// no servidor a credencial deste aparelho (recuperação de acesso); se o
+/// servidor recusar a credencial (por exemplo, porque um convite novo foi
+/// emitido), a cópia local é descartada e a tela volta ao convite.
 class _PatientLoginScreenState extends State<PatientLoginScreen> {
   final _pin = TextEditingController();
 
@@ -537,8 +540,8 @@ class _PatientLoginScreenState extends State<PatientLoginScreen> {
   }
 
   /// Esqueceu o PIN: apaga a credencial local e devolve a tela ao convite.
-  /// O acesso do servidor continua valendo até a C-12 revogá-lo com um
-  /// convite novo — aqui só o aparelho deixa de conseguir entrar.
+  /// O acesso do servidor continua valendo até um convite novo revogá-lo
+  /// (C-12, #133) — aqui só o aparelho deixa de conseguir entrar.
   Future<void> _esqueciOPin() async {
     final confirmou = await showDialog<bool>(
       context: context,

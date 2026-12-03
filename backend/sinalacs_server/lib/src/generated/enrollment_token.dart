@@ -97,7 +97,7 @@ abstract class EnrollmentToken
 
   DateTime expiresAt;
 
-  /// Marca o consumo atômico. `null` = ainda válido para uso.
+  /// Marca o consumo atômico. `null` = ainda válido para uso. Na reemissão
   DateTime? consumedAt;
 
   @override
@@ -331,7 +331,7 @@ class EnrollmentTokenTable extends _i1.Table<_i1.UuidValue?> {
 
   late final _i1.ColumnDateTime expiresAt;
 
-  /// Marca o consumo atômico. `null` = ainda válido para uso.
+  /// Marca o consumo atômico. `null` = ainda válido para uso. Na reemissão
   late final _i1.ColumnDateTime consumedAt;
 
   @override

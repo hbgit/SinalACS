@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:sinalacs_server/src/application/auth/development_auth_service.dart';
 import 'package:sinalacs_server/src/application/auth/device_credential_service.dart';
 import 'package:sinalacs_server/src/application/onboarding/onboarding_service.dart';
@@ -10,18 +13,27 @@ import 'package:test/test.dart';
 // (removido de `OnboardingService` no fix round 1: era uma dependência morta,
 // nunca lida dentro da classe).
 
+/// O hash que o serviço grava para um token em claro — o MESMO cálculo de
+/// `OnboardingService._hash` (SHA-256 em hex, sem domínio nem pepper).
+String _hashToken(String token) => sha256.convert(utf8.encode(token)).toString();
+
 class FakeOnboardingStore implements OnboardingStore {
   FakeOnboardingStore();
 
   final Map<String, StoredEnrollmentToken> tokens = {};
   final List<ConsentLogEntry> consentLogs = [];
+  final Set<String> removedPatients = {};
   String? patientMicroAreaOf(String patientId) => _patientAreas[patientId];
   final Map<String, String> _patientAreas = {};
 
   void seedPatient(String patientId, String microAreaId) => _patientAreas[patientId] = microAreaId;
 
   @override
-  Future<void> saveToken(StoredEnrollmentToken token) async => tokens[token.tokenHash] = token;
+  Future<void> replacePendingToken(StoredEnrollmentToken token) async {
+    tokens.removeWhere(
+        (_, t) => t.patientId == token.patientId && t.consumedAt == null);
+    tokens[token.tokenHash] = token;
+  }
 
   @override
   Future<StoredEnrollmentToken?> consumeIfValid(String tokenHash, DateTime now) async {
@@ -36,6 +48,10 @@ class FakeOnboardingStore implements OnboardingStore {
 
   @override
   Future<String?> microAreaOfPatient(String patientId) async => _patientAreas[patientId];
+
+  @override
+  Future<bool> isRemovedPatient(String patientId) async =>
+      removedPatients.contains(patientId);
 
   @override
   Future<void> recordConsent(ConsentLogEntry entry) async => consentLogs.add(entry);
@@ -60,6 +76,16 @@ class FakeDeviceCredentialStore implements DeviceCredentialStore {
     final existing = byDeviceId[deviceId];
     if (existing != null) {
       byDeviceId[deviceId] = existing.copyWith(lastUsedAt: at);
+    }
+  }
+
+  @override
+  Future<void> revokeAllForPatient(String patientId, DateTime at) async {
+    for (final entry in byDeviceId.entries.toList()) {
+      final credential = entry.value;
+      if (credential.patientId == patientId && credential.revokedAt == null) {
+        byDeviceId[entry.key] = credential.copyWith(revokedAt: at);
+      }
     }
   }
 }
@@ -98,6 +124,8 @@ void main() {
     OnboardingService target,
     String token, {
     Map<ConsentPurpose, bool>? consents,
+    String deviceId = deviceId,
+    String deviceSecret = deviceSecret,
   }) =>
       target.completeEnrollment(
         token: token,
@@ -132,6 +160,99 @@ void main() {
         () => service.generateToken(paciente, patientId: 'patient-1'),
         throwsA(isA<StateError>()),
       );
+    });
+
+    test('reemissão revoga as credenciais vivas do paciente e preserva as de outro', () async {
+      store.seedPatient('patient-2', 'area-1');
+      credentials.byDeviceId['device-a'] = StoredPatientDeviceCredential(
+        id: 'cred-a',
+        patientId: 'patient-1',
+        deviceId: 'device-a',
+        credentialHash: 'hash-a',
+        createdAt: DateTime.utc(2026, 9, 10),
+        microAreaId: 'area-1',
+      );
+      credentials.byDeviceId['device-b'] = StoredPatientDeviceCredential(
+        id: 'cred-b',
+        patientId: 'patient-1',
+        deviceId: 'device-b',
+        credentialHash: 'hash-b',
+        createdAt: DateTime.utc(2026, 9, 11),
+        microAreaId: 'area-1',
+      );
+      credentials.byDeviceId['device-c'] = StoredPatientDeviceCredential(
+        id: 'cred-c',
+        patientId: 'patient-2',
+        deviceId: 'device-c',
+        credentialHash: 'hash-c',
+        createdAt: DateTime.utc(2026, 9, 11),
+        microAreaId: 'area-1',
+      );
+
+      await service.generateToken(acs, patientId: 'patient-1');
+
+      // As duas do titular ficam revogadas com o instante do relógio injetado
+      // (C-12: a reemissão invalida o aparelho anterior no servidor); a de
+      // outro paciente não é tocada.
+      final at = DateTime.utc(2026, 9, 17, 10);
+      expect(credentials.byDeviceId['device-a']!.revokedAt, at);
+      expect(credentials.byDeviceId['device-b']!.revokedAt, at);
+      expect(credentials.byDeviceId['device-c']!.revokedAt, isNull);
+    });
+
+    test('reemissão apaga o convite pendente anterior do mesmo paciente', () async {
+      final primeiro = await service.generateToken(acs, patientId: 'patient-1');
+      await service.generateToken(acs, patientId: 'patient-1');
+
+      // Só o convite novo segue pendente: o antigo morreu na reemissão, para
+      // um QR velho não recriar o acesso recém-encerrado.
+      final pendentes = store.tokens.values
+          .where((t) => t.patientId == 'patient-1' && t.consumedAt == null)
+          .toList();
+      expect(pendentes, hasLength(1));
+
+      await expectLater(
+        () => complete(service, primeiro.token),
+        throwsA(isA<EnrollmentException>()),
+      );
+      expect(credentials.created, isEmpty);
+    });
+
+    test('convite pendente de outro paciente sobrevive à reemissão', () async {
+      store.seedPatient('patient-2', 'area-1');
+      final doOutro = await service.generateToken(acs, patientId: 'patient-2');
+      await service.generateToken(acs, patientId: 'patient-1');
+
+      expect(store.tokens.containsKey(_hashToken(doOutro.token)), isTrue);
+      expect(store.tokens[_hashToken(doOutro.token)]!.consumedAt, isNull);
+    });
+
+    test('recusa convite para conta anonimizada sem gravar token nem revogar', () async {
+      store.seedPatient('patient-1', 'area-1');
+      store.removedPatients.add('patient-1');
+      credentials.byDeviceId['device-a'] = StoredPatientDeviceCredential(
+        id: 'cred-a',
+        patientId: 'patient-1',
+        deviceId: 'device-a',
+        credentialHash: 'hash-a',
+        createdAt: DateTime.utc(2026, 9, 10),
+        microAreaId: 'area-1',
+      );
+
+      await expectLater(
+        () => service.generateToken(acs, patientId: 'patient-1'),
+        throwsA(isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          'Paciente removido não pode receber convite.',
+        )),
+      );
+
+      expect(
+        store.tokens.values.where((t) => t.patientId == 'patient-1'),
+        isEmpty,
+      );
+      expect(credentials.byDeviceId['device-a']!.revokedAt, isNull);
     });
   });
 
@@ -246,6 +367,39 @@ void main() {
       final terms = store.consentLogs.singleWhere((e) => e.purpose == ConsentPurpose.termsOfUse);
       expect(terms.action, 'granted');
       expect(terms.version, consentPolicyVersion);
+    });
+
+    test('recuperação: novo convite reusa o identificador e cria credencial nova', () async {
+      // Primeiro aparelho conclui um convite.
+      final primeiro = await service.generateToken(acs, patientId: 'patient-1');
+      final userA = await complete(service, primeiro.token);
+      expect(userA.id, 'patient-1');
+      expect(credentials.created, hasLength(1));
+      final antes = credentials.byDeviceId[deviceId]!;
+      expect(antes.revokedAt, isNull);
+
+      // Reemissão (aparelho perdido): a credencial anterior é revogada.
+      final segundo = await service.generateToken(acs, patientId: 'patient-1');
+      expect(credentials.byDeviceId[deviceId]!.revokedAt,
+          DateTime.utc(2026, 9, 17, 10));
+
+      // O novo convite conclui no MESMO identificador, com uma credencial
+      // nova; a antiga continua revogada (C-12).
+      const deviceIdB = '00000000-0000-4000-8000-000000000456';
+      final userB = await complete(
+        service,
+        segundo.token,
+        deviceId: deviceIdB,
+      );
+      expect(userB.id, 'patient-1');
+      expect(userB.deviceId, deviceIdB);
+      expect(credentials.created, hasLength(2));
+      expect(credentials.byDeviceId[deviceId]!.revokedAt, isNotNull);
+      expect(credentials.byDeviceId[deviceIdB]!.revokedAt, isNull);
+      expect(credentials.byDeviceId[deviceIdB]!.patientId, 'patient-1');
+      // O histórico de consentimentos segue do mesmo titular, append-only.
+      expect(store.consentLogs, hasLength(8));
+      expect(store.consentLogs.every((e) => e.userId == 'patient-1'), isTrue);
     });
   });
 }

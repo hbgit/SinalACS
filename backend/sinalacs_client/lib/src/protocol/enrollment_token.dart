@@ -94,7 +94,7 @@ abstract class EnrollmentToken implements _i1.SerializableModel {
 
   DateTime expiresAt;
 
-  /// Marca o consumo atômico. `null` = ainda válido para uso.
+  /// Marca o consumo atômico. `null` = ainda válido para uso. Na reemissão
   DateTime? consumedAt;
 
   /// Returns a shallow copy of this [EnrollmentToken]

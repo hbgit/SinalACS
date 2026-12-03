@@ -26,7 +26,15 @@ Nenhuma coleta com participantes antes destas (M-01).
 > ✅ **C-05 entregue** (issue #128, 2026-11): convite QR + PIN local, credencial
 > de dispositivo vinculada ao identificador pseudônimo, login sem e-mail/CPF/
 > telefone e `SMS_GATEWAY` opcional fora de `development`. A linha segue na
-> tabela para manter os IDs estáveis; a recuperação de acesso continua em C-12.
+> tabela para manter os IDs estáveis.
+>
+> ✅ **C-12 entregue** (issue #133, 2026-11): a reemissão do convite revoga no
+> servidor as credenciais de dispositivo vivas do titular e apaga os convites
+> pendentes, na mesma transação do novo token; o app do ACS confirma
+> presencialmente antes de reemitir, e o app do paciente descarta a credencial
+> local quando o servidor a recusa. Limite documentado: o JWT emitido continua
+> valendo até expirar (1 h), e um aparelho perdido que nunca mais se conecta
+> fica protegido só pela cifra local com PIN (RNF03).
 
 ## Portão do piloto — funcional
 

@@ -1101,6 +1101,11 @@ class EndpointOnboarding extends _i1.EndpointRef {
   String get name => 'onboarding';
 
   /// Chamado pelo app do ACS. Exige sessão de ACS.
+  ///
+  /// Reemissão = recuperação de acesso (C-12, RF24): a geração abre a MESMA
+  /// transação que revoga as credenciais de dispositivo vivas do titular e
+  /// apaga os convites pendentes dele — mesmo arranjo de `completeEnrollment`.
+  /// Nada disso acontece se o convite novo não for gravado.
   _i2.Future<_i37.EnrollmentTokenResult> generateEnrollmentToken({
     required String accessToken,
     required String patientId,

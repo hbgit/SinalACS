@@ -66,6 +66,27 @@ void main() {
     return run(['verify', '-purpose', 'sslclient', '-CAfile', caPath, p]);
   }
 
+  /// O mesmo formato de `openssl x509 -text`: `Oct 27 11:00:00 2026 GMT`,
+  /// com o dia alinhado em dois caracteres (espaço à esquerda para 1–9).
+  String opensslDate(DateTime d) {
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${months[d.month - 1]} ${d.day.toString().padLeft(2, ' ')} '
+        '${two(d.hour)}:${two(d.minute)}:${two(d.second)} ${d.year} GMT';
+  }
+
+  /// Validade relativa ao dia do teste: a folha assinada precisa estar válida
+  /// AGORA para o `openssl verify` aceitá-la. As datas fixas anteriores
+  /// (`notAfter` em 26/11/2026) venceram e deixaram o CI vermelho a partir
+  /// daquele dia — o `verify` recusa certificado expirado com exit 2.
+  final agora = DateTime.now().toUtc();
+  final inicioValidade = DateTime.utc(agora.year, agora.month, agora.day, 11)
+      .subtract(const Duration(days: 1));
+  final fimValidade = inicioValidade.add(const Duration(days: 30));
+
   Future<String> crlText(String pem) async {
     final p = await tmp('crl.pem', pem);
     final r = await run(['crl', '-in', p, '-noout', '-text']);
@@ -107,8 +128,8 @@ void main() {
       serial: BigInt.parse('0a1b', radix: 16),
       commonName: microArea,
       sanUris: ['urn:sinalacs:device:dev-1', 'urn:sinalacs:acs:acs-1'],
-      notBefore: DateTime.utc(2026, 10, 27, 11),
-      notAfter: DateTime.utc(2026, 11, 26, 12),
+      notBefore: inicioValidade,
+      notAfter: fimValidade,
     );
     final txt = await x509Text(pem);
     expect(txt, contains('serial=0A1B'));
@@ -116,8 +137,8 @@ void main() {
     expect(txt, contains('URI:urn:sinalacs:device:dev-1'));
     expect(txt, contains('URI:urn:sinalacs:acs:acs-1'));
     expect(txt, contains('TLS Web Client Authentication'));
-    expect(txt, contains('notBefore=Oct 27 11:00:00 2026 GMT'));
-    expect(txt, contains('notAfter=Nov 26 12:00:00 2026 GMT'));
+    expect(txt, contains('notBefore=${opensslDate(inicioValidade)}'));
+    expect(txt, contains('notAfter=${opensslDate(fimValidade)}'));
     expect(txt, contains('CA:FALSE'));
     expect((await verify(pem, caCert)).exitCode, 0);
   });
@@ -145,8 +166,8 @@ void main() {
         serial: serial,
         commonName: microArea,
         sanUris: ['urn:sinalacs:device:dev-1'],
-        notBefore: DateTime.utc(2026, 10, 27, 11),
-        notAfter: DateTime.utc(2026, 11, 26, 12),
+        notBefore: inicioValidade,
+        notAfter: fimValidade,
       );
       final p = await tmp('leaf-rdn.pem', pem);
       final r = await run([

@@ -24,9 +24,10 @@ import 'package:serverpod_client/serverpod_client.dart' as _i1;
 /// O PIN nunca sai do aparelho: o login seguinte (`auth.loginDevice`)
 /// apresenta deviceId + segredo, e o JWT sai com o device_id da credencial.
 ///
-/// `revokedAt` é a invalidação da credencial: hoje quem a grava é a exclusão
-/// atendida da #42 (anonimização do titular, na mesma transação da decisão);
-/// a C-12 (#133) vai usá-la na reemissão de convite — ainda não implementada.
+/// `revokedAt` é a invalidação da credencial: gravada pela exclusão
+/// atendida da #42 (anonimização do titular, na mesma transação da decisão)
+/// e pela reemissão de convite da C-12 (#133) — a recuperação de acesso
+/// revoga as credenciais vivas do titular na mesma transação do novo token.
 /// Um aparelho revogado recebe a mesma recusa de um segredo errado.
 abstract class PatientDeviceCredential implements _i1.SerializableModel {
   PatientDeviceCredential._({
@@ -97,8 +98,8 @@ abstract class PatientDeviceCredential implements _i1.SerializableModel {
   /// do acesso do titular).
   DateTime? lastUsedAt;
 
-  /// `null` = credencial viva. Preenchido pela C-12 (novo convite revoga a
-  /// credencial anterior do mesmo paciente).
+  /// `null` = credencial viva. Preenchido pela C-12 (#133, novo convite revoga
+  /// a credencial anterior do mesmo paciente) e pela exclusão atendida (#42).
   DateTime? revokedAt;
 
   /// Returns a shallow copy of this [PatientDeviceCredential]

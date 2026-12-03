@@ -15,6 +15,10 @@ import 'package:sinalacs_client/sinalacs_client.dart'
 /// log ou fila offline; o servidor guarda só o hash (`enrollment_tokens`).
 /// Sai da tela, some o token. A lista mostra nome e condições crônicas, a
 /// mesma minimização do seletor da visita de rotina (spec/lgpd_design.md:364).
+///
+/// Desde a C-12 (#133) gerar um convite é uma reemissão com confirmação
+/// presencial: o servidor revoga a credencial de dispositivo anterior do
+/// paciente, então o diálogo avisa antes de o acesso do aparelho atual cair.
 class InviteScreen extends StatefulWidget {
   const InviteScreen({super.key});
 
@@ -113,6 +117,37 @@ class _InviteScreenState extends State<InviteScreen> {
   Future<void> _generate() async {
     final patient = _selected;
     if (patient == null) return;
+
+    // Confirmação presencial (C-12): a reemissão do convite revoga no
+    // servidor a credencial do aparelho que estiver usando o app. O ACS
+    // precisa confirmar a pessoa presente antes de o acesso atual cair.
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Gerar convite para ${patient.name}?'),
+        content: const Text(
+          'Confirme que a pessoa está presente. Se ela já usa o app em outro '
+          'aparelho, o acesso daquele aparelho será encerrado e ela precisará '
+          'ler este novo QR Code para entrar de novo.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('invite_confirm_cancel'),
+            style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('invite_confirm_button'),
+            style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Gerar convite'),
+          ),
+        ],
+      ),
+    );
+    if (confirmado != true || !mounted) return;
+
     setState(() {
       _generating = true;
       _error = null;

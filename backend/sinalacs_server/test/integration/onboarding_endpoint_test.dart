@@ -564,6 +564,83 @@ void main() {
           await _cleanupRace(session);
         }
       });
+
+      test(
+          'duas reemissões concorrentes para o mesmo paciente: só um convite pendente sobrevive (C-12)',
+          () async {
+        final session = sessionBuilder.build();
+        await _seedRace(session);
+
+        try {
+          final acsToken = AlertRuntime.instance.auth.issueToken(
+            const AuthenticatedUser(
+              id: _raceAcsId,
+              role: UserRole.acs,
+              microAreaId: _raceMicroAreaId,
+              deviceId: 'acs-reemissao-corrida-device',
+            ),
+          );
+          Future<Object> reemitir() async {
+            try {
+              return await endpoints.onboarding.generateEnrollmentToken(
+                sessionBuilder,
+                accessToken: acsToken,
+                patientId: _racePatientId,
+              );
+            } catch (error) {
+              return error;
+            }
+          }
+
+          final resultados = await Future.wait([reemitir(), reemitir()]);
+
+          // As duas reemissões respondem com um token, mas só o ÚLTIMO
+          // sobrevive: `replacePendingToken` toma o advisory lock por titular
+          // (`lockNamespaceEnrollment`), então a segunda apaga a primeira.
+          expect(resultados.whereType<EnrollmentTokenResult>(), hasLength(2));
+
+          final pendentes = await EnrollmentToken.db.find(
+            session,
+            where: (t) =>
+                t.patientId.equals(UuidValue.fromString(_racePatientId)) &
+                t.consumedAt.equals(null),
+          );
+          expect(pendentes, hasLength(1));
+
+          // E só um dos dois tokens é consumível — o outro morreu na reemissão.
+          final tokens = resultados.cast<EnrollmentTokenResult>();
+          var sucessos = 0;
+          for (final r in tokens) {
+            try {
+              await endpoints.onboarding.completeEnrollment(
+                sessionBuilder,
+                token: r.token,
+                healthDataConsent: true,
+                remindersConsent: true,
+                pushConsent: true,
+                termsAccepted: true,
+                deviceId: _raceDeviceId,
+                deviceSecret: _raceDeviceSecret,
+              );
+              sucessos++;
+            } on EnrollmentException {
+              // Reemissão concorrente apagou este token: recusa auditável.
+            }
+          }
+          expect(sucessos, 1,
+              reason: 'exatamente um dos dois tokens da corrida completa');
+
+          final credenciais = await PatientDeviceCredential.db.find(
+            session,
+            where: (t) =>
+                t.patientId.equals(UuidValue.fromString(_racePatientId)),
+          );
+          expect(credenciais, hasLength(1));
+          expect(credenciais.single.revokedAt, isNull);
+        } finally {
+          await _cleanupRace(session);
+        }
+      });
     },
     rollbackDatabase: RollbackDatabase.disabled,
   );

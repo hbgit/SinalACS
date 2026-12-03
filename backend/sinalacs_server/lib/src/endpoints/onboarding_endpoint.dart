@@ -20,6 +20,11 @@ class OnboardingEndpoint extends Endpoint {
   bool get requireLogin => false;
 
   /// Chamado pelo app do ACS. Exige sessão de ACS.
+  ///
+  /// Reemissão = recuperação de acesso (C-12, RF24): a geração abre a MESMA
+  /// transação que revoga as credenciais de dispositivo vivas do titular e
+  /// apaga os convites pendentes dele — mesmo arranjo de `completeEnrollment`.
+  /// Nada disso acontece se o convite novo não for gravado.
   Future<EnrollmentTokenResult> generateEnrollmentToken(
     Session session, {
     required String accessToken,
@@ -27,9 +32,11 @@ class OnboardingEndpoint extends Endpoint {
   }) async {
     final user = authenticateToken(accessToken);
     try {
-      return await AlertRuntime.instance
-          .onboardingServiceFor(session)
-          .generateToken(user, patientId: patientId);
+      return await session.db.transaction((transaction) {
+        return AlertRuntime.instance
+            .onboardingServiceFor(session, transaction: transaction)
+            .generateToken(user, patientId: patientId);
+      });
     } on StateError catch (error) {
       throw AlertPermissionException(message: error.message);
     }

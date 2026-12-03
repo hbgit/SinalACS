@@ -160,6 +160,6 @@ pendência não ficar parada. Toda pendência que bloqueia o piloto aparece aqui
 | Ativação do Private Vulnerability Reporting e das Discussions (passo manual do mantenedor) | P-06 | `[A DEFINIR]` | A iniciar |
 | Lista de temas e revisores do conteúdo educativo | P-07 | `[A DEFINIR]` | A iniciar |
 | Implementar C-04 | P-09 | `[A DEFINIR]` | A iniciar |
-| Implementar C-05 e C-12 | P-10 | `[A DEFINIR]` | A iniciar |
+| Implementar C-05 e C-12 | P-10 | `[A DEFINIR]` | Entregue (#128 C-05, #133 C-12) |
 | Pedido de parecer à Procuradoria Federal junto à UFRR | P-11 | `[A DEFINIR]` | A iniciar |
 | Instrumentos dos questionários e serviço de aplicação | P-12 | `[A DEFINIR]` | A iniciar |
