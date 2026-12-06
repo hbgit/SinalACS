@@ -268,6 +268,7 @@ contado: o que a plataforma anuncia é a fronteira da fusão, e é isso que a va
 | Baixa | 4.1.2 | Cartões de alerta do ACS | **Corrigido** — cartão agora é uma frase semântica única. |
 | (não avaliado) | 4.1.3 | Sete pontos de status dinâmico | **Critério ausente da baseline anterior, incorporado e corrigido nesta revisão.** |
 | (não avaliado) | **2.5.3** | `Semantics(button: true)` em volta de um botão de verdade — login do paciente, login do ACS, botão de EMERGÊNCIA, login do admin e 'Concluir cadastro' | **Critério ausente da baseline anterior (nível A do 2.1), incorporado nesta revisão.** Medição e regra no §2.6. Quatro sítios corrigidos (login do paciente, login do ACS, botão de EMERGÊNCIA, 'Concluir cadastro' — medido e corrigido em 2026-09-21); **um em aberto**: login do admin (**dono: o app admin**). |
+| (não avaliado) | 1.4.3, 2.5.5 e 4.1.2 | Fluxos do piloto do app do paciente: aviso educativo, "Sobre", biblioteca, autoavaliação e saídas, lembretes, convite e PIN | **Medido em 2026-12-06 (RNF05, #137).** Todas as telas passaram nas verificações automatizadas (§5), sem correção necessária. Revisão com leitor de tela pendente. |
 
 ---
 
@@ -297,8 +298,11 @@ corrigidos acima.
 | `SemanticsFlags.isLiveRegion` | idem | Status dinâmico deixar de ser anunciado |
 | Rótulo semântico do cartão de alerta | `login_flow_test.dart` | Cartão voltar a ser lido como nós soltos |
 | Varredura de nós "botão" sem ação de toque (WCAG 4.1.2 e 2.5.3) | `test/support/semantics_scan.dart` (`expectNenhumBotaoInerte`), usado em `login_flow_test.dart` e `patient_app_mvp_test.dart` | Um `Semantics` em volta de um botão voltar a anunciar um "botão" que não responde ao toque. A varredura olha a árvore inteira, não um sítio — prender por sítio passaria com o defeito, porque o nó que carrega o nome é justamente o inerte. Tem testes de sanidade (`acusa o "botão" sem ação de toque`, `não acusa controle legitimamente desabilitado`, `não passa em silêncio quando não há o que medir`). |
+| `meetsGuideline` (contraste, alvo de toque ≥ 48 dp, rótulo) + varredura de nós inertes nos fluxos do piloto (RNF05, #137) | `educational_notice_test.dart` (aviso educativo, "Sobre"), `educational_library_test.dart` (lista e tema), `local_self_assessment_test.dart` (pergunta, "Procurar atendimento", "Cuidar-se em casa"), `patient_app_mvp_test.dart` (lembretes: vazia, formulário, com lembrete), `onboarding_flow_test.dart` (convite e criação do PIN); "Ligar 192" e pedido de contato já cobertos em `call_192_test.dart` e `patient_app_mvp_test.dart` | Regressão de contraste, alvo de toque, rótulo ou "botão" sem ação de toque em qualquer tela dos fluxos do piloto do app do paciente |
 | 14 testes de integração em dispositivo | `apps/acs/integration_test/` | Regressão de fluxo real (criptografia, MQTT/TLS, mapa, escalonamento) |
 
 Este conjunto roda no CI (`serverpod-backend`, `patient-app`, `acs-app` — ver `.github/workflows/ci.yml`
 para os dois primeiros grupos; o de integração em dispositivo é manual via `scripts/qa/e2e.sh --emulator`)
 e é a evidência que substitui as capturas de tela do WebAIM desta revisão em diante.
+
+**Limites da medição dos fluxos do piloto (RNF05, #137, 2026-12-06).** As verificações de contraste e de alvo de toque medem só o que está visível na tela no momento do teste; telas mais altas que a área de teste foram medidas no topo e, quando havia ação no fim (convite), também depois de rolar. Os lembretes são montados com o tema padrão do `MaterialApp`, então ali o contraste não mede as cores do app. "Apagar meus dados" (C-10) ainda não existe e fica para quando for implementado. A **revisão manual com leitor de tela (TalkBack) não foi feita** e segue pendente: exige aparelho.
