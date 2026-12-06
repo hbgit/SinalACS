@@ -723,6 +723,38 @@ void main() {
       expect(scheduler.permissionRequests, 1);
     });
 
+    testWidgets('lista vazia, formulário e lista com lembrete passam nas diretrizes (RNF05, #137)', (tester) async {
+      // Mesmas verificações do call_192_test.dart, mais a varredura de nós
+      // "botão" sem ação de toque. Limite: buildRemindersScreen usa o tema
+      // padrão do MaterialApp, então o contraste aqui não mede as cores do app.
+      Future<void> verificarDiretrizes() async {
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        expectNenhumBotaoInerte(tester);
+      }
+
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(buildRemindersScreen(_InMemoryReminderStore(), _RecordingReminderScheduler()));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('reminders_empty_state')), findsOneWidget);
+      await verificarDiretrizes();
+
+      await tester.tap(find.byKey(const Key('reminders_add_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('reminder_label_field')), findsOneWidget);
+      await verificarDiretrizes();
+
+      await tester.enterText(find.byKey(const Key('reminder_label_field')), 'Losartana 50 mg');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('reminder_save_button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Losartana 50 mg'), findsOneWidget);
+      await verificarDiretrizes();
+
+      handle.dispose();
+    });
+
     testWidgets('alternar o switch active grava a mudança e agenda/cancela de acordo', (tester) async {
       final store = _InMemoryReminderStore();
       final seeded = await store.save(
