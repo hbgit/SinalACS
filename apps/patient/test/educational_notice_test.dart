@@ -9,6 +9,7 @@ import 'package:sinalacs_patient/core/legal/educational_notice.dart';
 
 import 'support/fake_device_credential_store.dart';
 import 'support/fake_patient_backend.dart';
+import 'support/semantics_scan.dart';
 
 /// Loja cuja leitura falha: o aviso tem de aparecer mesmo assim.
 class _FailingStore implements EducationalNoticeStore {
@@ -211,6 +212,48 @@ void main() {
           .where((f) => RegExp(r'educationalNoticeStoreFactory\s*=[^=]').hasMatch(f.readAsStringSync()))
           .toList();
       expect(atribuicoes, hasLength(1), reason: 'só a declaração pode atribuir: ${atribuicoes.map((f) => f.path)}');
+    });
+  });
+
+
+  group('acessibilidade WCAG 2.2 AA (RNF05, #137)', () {
+    // Mesmas verificações do call_192_test.dart, mais a varredura de nós
+    // "botão" sem ação de toque (semantics_scan.dart).
+    Future<void> verificarDiretrizes(WidgetTester tester) async {
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      expectNenhumBotaoInerte(tester);
+    }
+
+    testWidgets('o aviso da primeira abertura passa nas diretrizes', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(SinalAcsApp(
+        deviceCredentials: FakeDeviceCredentialStore(),
+        backend: FakePatientBackend(),
+        educationalNotice: _FailingStore(),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(FirstOpenNoticeScreen), findsOneWidget);
+
+      await verificarDiretrizes(tester);
+      handle.dispose();
+    });
+
+    testWidgets('a tela "Sobre" passa nas diretrizes', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(SinalAcsApp(
+        deviceCredentials: FakeDeviceCredentialStore(),
+        backend: FakePatientBackend(),
+        educationalNotice: _FailingStore(),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ler o aviso completo'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AboutScreen), findsOneWidget);
+
+      await verificarDiretrizes(tester);
+      handle.dispose();
     });
   });
 }

@@ -603,4 +603,38 @@ void main() {
 
     expect(find.textContaining('não é um convite do SinalACS'), findsNothing);
   });
+
+  group('acessibilidade WCAG 2.2 AA (RNF05, #137)', () {
+    // Mesmas verificações do call_192_test.dart, mais a varredura de nós
+    // "botão" sem ação de toque. A tela do convite é mais alta que a área de
+    // teste: verifica o topo e, depois de rolar, o fim com o botão.
+    Future<void> verificarDiretrizes(WidgetTester tester) async {
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      expectNenhumBotaoInerte(tester);
+    }
+
+    testWidgets('o convite e a criação do PIN passam nas diretrizes', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(SinalAcsApp(backend: FakePatientBackend(), deviceCredentials: _storeVazio()));
+      await openOnboarding(tester);
+      expect(find.byKey(const Key('onboarding_token_field')), findsOneWidget);
+      await verificarDiretrizes(tester);
+
+      await tester.enterText(find.byKey(const Key('onboarding_token_field')), 'convite-123');
+      await tapKey(tester, 'onboarding_consent_health');
+      await tapKey(tester, 'onboarding_terms_accept');
+      await tester.ensureVisible(find.byKey(const Key('complete_enrollment_button')));
+      await tester.pumpAndSettle();
+      await verificarDiretrizes(tester);
+
+      await tapKey(tester, 'complete_enrollment_button');
+      await pumpUntil(tester, find.byKey(const Key('pin_setup_field')));
+      await tester.pumpAndSettle();
+      await verificarDiretrizes(tester);
+
+      handle.dispose();
+    });
+  });
 }
