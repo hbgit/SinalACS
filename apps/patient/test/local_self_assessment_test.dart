@@ -17,6 +17,7 @@ import 'package:sinalacs_patient/core/triage/self_assessment.dart';
 
 import 'support/fake_device_credential_store.dart';
 import 'support/fake_patient_backend.dart';
+import 'support/semantics_scan.dart';
 
 /// Backend que registra TODA chamada, de qualquer método, e falha. É a rede do
 /// app: o paciente não fala com o servidor por nenhum outro caminho.
@@ -140,5 +141,50 @@ void main() {
     expect(backend.triageCalls, hasLength(1));
     expect(find.text('Procurar atendimento'), findsOneWidget);
     expect(find.text('Concluir'), findsOneWidget);
+  });
+    group('acessibilidade WCAG 2.2 AA (RNF05, #137)', () {
+    // Mesmas verificações do call_192_test.dart, mais a varredura de nós
+    // "botão" sem ação de toque (semantics_scan.dart). A saída "Ligar 192"
+    // já é verificada no call_192_test.dart.
+    Future<void> verificarDiretrizes(WidgetTester tester) async {
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      expectNenhumBotaoInerte(tester);
+    }
+
+    Future<void> abrirAutoavaliacao(WidgetTester tester) async {
+      await tester.pumpWidget(SinalAcsApp(
+        deviceCredentials: FakeDeviceCredentialStore(),
+        backend: _NetworkSentinel(),
+        localEvents: InMemoryLocalEventLog(),
+      ));
+      await tester.pumpAndSettle();
+      await _openLocalSelfAssessment(tester);
+    }
+
+    testWidgets('a pergunta e a saída "Procurar atendimento" passam nas diretrizes', (tester) async {
+      final handle = tester.ensureSemantics();
+      await abrirAutoavaliacao(tester);
+      expect(find.byKey(const Key('submit_triage')), findsOneWidget);
+      await verificarDiretrizes(tester);
+
+      await _answer(tester, {TriageSymptom.fever});
+      expect(find.text('Procurar atendimento'), findsOneWidget);
+      await verificarDiretrizes(tester);
+
+      handle.dispose();
+    });
+
+    testWidgets('a saída "Cuidar-se em casa" passa nas diretrizes', (tester) async {
+      final handle = tester.ensureSemantics();
+      await abrirAutoavaliacao(tester);
+
+      await _answer(tester, const {});
+      expect(find.text('Cuidar-se em casa'), findsOneWidget);
+      await verificarDiretrizes(tester);
+
+      handle.dispose();
+    });
   });
 }
