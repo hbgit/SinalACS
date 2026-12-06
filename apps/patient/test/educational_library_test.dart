@@ -13,6 +13,7 @@ import 'package:sinalacs_patient/core/network/backend_client.dart';
 
 import 'support/fake_device_credential_store.dart';
 import 'support/fake_patient_backend.dart';
+import 'support/semantics_scan.dart';
 
 /// Biblioteca de saúde (C-03, RF20, RF22). Critérios de aceite da #126:
 /// sem conta e sem rede; cada tema cita fonte do MS ou da BVS; a pasta do
@@ -304,6 +305,42 @@ void main() {
       expect(codeLicenseLabel, contains('MIT'));
       expect(contentLicenseLabel, contains('CC BY 4.0'));
       expect(find.text('Atribuição: $contentAttribution'), findsOneWidget);
+    });
+  });
+
+  group('acessibilidade WCAG 2.2 AA (RNF05, #137)', () {
+    // Mesmas verificações do call_192_test.dart, mais a varredura de nós
+    // "botão" sem ação de toque (semantics_scan.dart).
+    Future<void> verificarDiretrizes(WidgetTester tester) async {
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      expectNenhumBotaoInerte(tester);
+    }
+
+    Future<void> abrirBiblioteca(WidgetTester tester) async {
+      await tester.pumpWidget(SinalAcsApp(
+        deviceCredentials: FakeDeviceCredentialStore(),
+        backend: _NoNetworkBackend(),
+        educationalNotice: MemoryEducationalNoticeStore(acknowledged: true),
+      ));
+      await tester.pumpAndSettle();
+      await _tapKey(tester, 'login_library_button');
+      expect(find.byType(EducationalLibraryScreen), findsOneWidget);
+    }
+
+    // Um teste só: abrir o app duas vezes no mesmo arquivo travava o segundo
+    // carregamento da biblioteca (pumpAndSettle timed out).
+    testWidgets('a lista de temas e um tema passam nas diretrizes', (tester) async {
+      final handle = tester.ensureSemantics();
+      await abrirBiblioteca(tester);
+      await verificarDiretrizes(tester);
+
+      await _tapKey(tester, 'library_topic_dengue');
+      expect(find.byType(EducationalTopicScreen), findsOneWidget);
+      await verificarDiretrizes(tester);
+
+      handle.dispose();
     });
   });
 }
