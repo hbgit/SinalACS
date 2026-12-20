@@ -39,6 +39,9 @@ class _BrokenEventLog implements LocalEventLog {
 
   @override
   Future<List<LocalEvent>> list() async => const [];
+
+  @override
+  Future<int> purgeOlderThan(DateTime cutoff) async => 0;
 }
 
 class _NoLocation implements LocationReader {

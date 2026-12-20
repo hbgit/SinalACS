@@ -121,11 +121,16 @@ void main() {
     expect(await log.list(), [event]);
   });
 
-  test('"Apagar e recomeçar" (deleteEverything) leva a trilha junto', () async {
+  test('"Apagar e recomeçar" (deleteEverything) leva a trilha junto e destrói a chave', () async {
     final db = make();
     await SqfliteLocalEventLog(db).record(event);
 
     await db.deleteEverything();
+
+    // Aceite 2 da C-10: a chave do banco foi destruída — qualquer resto do
+    // arquivo cifrado que sobre no armazenamento fica ilegível. Conferido
+    // antes de reabrir (reabrir cria uma chave nova).
+    expect(keys.currentKey, isNull);
 
     expect(await SqfliteLocalEventLog(make()).list(), isEmpty);
   });
@@ -142,5 +147,52 @@ void main() {
     });
 
     expect(await log.list(), [event]);
+  });
+
+  group('retenção de 30 dias (C-10, #131)', () {
+    test('purgeOlderThan apaga só os eventos anteriores ao corte e devolve a contagem', () async {
+      final log = SqfliteLocalEventLog(make());
+      final corte = DateTime.utc(2026, 11, 20);
+      final antigo = LocalEvent(
+        kind: LocalEventKind.call192OrientationShown,
+        occurredAt: corte.subtract(const Duration(days: 1)),
+        engineVersion: 'arvore-v1',
+      );
+      final noLimite = LocalEvent(
+        kind: LocalEventKind.call192OrientationShown,
+        occurredAt: corte,
+        engineVersion: 'arvore-v1',
+      );
+      await log.record(antigo);
+      await log.record(noLimite);
+
+      expect(await log.purgeOlderThan(corte), 1);
+
+      expect(await log.list(), [noLimite]);
+    });
+
+    test('evento com mais de 30 dias some, o recente fica (corte agora - localEventRetention)', () async {
+      final log = SqfliteLocalEventLog(make());
+      final agora = DateTime.now().toUtc();
+      final velho = LocalEvent(
+        kind: LocalEventKind.call192OrientationShown,
+        occurredAt: agora.subtract(localEventRetention + const Duration(days: 1)),
+        engineVersion: 'arvore-v1',
+      );
+      final recente = LocalEvent(
+        kind: LocalEventKind.call192OrientationShown,
+        occurredAt: agora.subtract(const Duration(days: 1)),
+        engineVersion: 'arvore-v1',
+      );
+      await log.record(velho);
+      await log.record(recente);
+
+      expect(
+        await log.purgeOlderThan(agora.subtract(localEventRetention)),
+        1,
+      );
+
+      expect(await log.list(), [recente]);
+    });
   });
 }

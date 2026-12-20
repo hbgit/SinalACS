@@ -6,7 +6,9 @@ import 'local_event_log.dart';
 ///
 /// Toda operação abre (ou reaproveita) o banco por [PatientLocalDatabase.open]
 /// e propaga `LocalDatabaseUnavailableException` quando ele não abre, como as
-/// outras lojas do banco.
+/// outras lojas do banco. [purgeOlderThan] implementa a retenção automática
+/// (C-10, #131): o app a chama na abertura com o corte de
+/// [localEventRetention].
 class SqfliteLocalEventLog implements LocalEventLog {
   SqfliteLocalEventLog(this._database);
 
@@ -36,5 +38,18 @@ class SqfliteLocalEventLog implements LocalEventLog {
             engineVersion: row['engine_version'] as String,
           ),
     ];
+  }
+
+  @override
+  Future<int> purgeOlderThan(DateTime cutoff) async {
+    final db = await _database.open();
+    // `occurred_at` é gravado sempre como `toUtc().toIso8601String()` (mesmo
+    // formato, sufixo `Z`), então a comparação lexicográfica do SQLite é uma
+    // comparação cronológica. O corte chega já em UTC.
+    return db.delete(
+      table,
+      where: 'occurred_at < ?',
+      whereArgs: [cutoff.toUtc().toIso8601String()],
+    );
   }
 }

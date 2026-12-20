@@ -2088,3 +2088,56 @@ Branch `feat/issue-128-login-convite-pin`. **Estado:** entregue na PR #157.
   login resolve sozinho: entra se o commit aconteceu, ou recusa, descarta e
   volta ao convite (não consumido). Testes em `onboarding_flow_test.dart`.
 
+## "Apagar meus dados" e retenção local de 30 dias (C-10, #131) — 2026-12-16
+
+Branch `feat/issue-131-apagar-meus-dados`. **Estado:** em desenvolvimento nesta
+branch.
+
+- **O que mudou.** O app do paciente ganhou a opção "Apagar meus dados" na
+  tela "Sobre" — alcançável sem cadastro pelo link do login e pelo "Ler o
+  aviso completo" da primeira abertura, e com sessão pelo menu "Mais". A ação
+  (`EraseMyDataSection`, `apps/patient/lib/app/app.dart`) confirma num diálogo
+  e apaga o banco local pelo `PatientLocalDatabase.deleteEverything()` —
+  lembretes, consentimento local e a trilha de eventos somem juntos, a chave
+  do Keystore é destruída (qualquer resto do banco cifrado fica ilegível) e os
+  arquivos antigos em claro caem também — e cancela as notificações agendadas
+  (`scheduler.cancelAll()` no `finally`, M1). Com sessão do pilar B, o pedido
+  de eliminação existente (`patients.requestDataDeletion`) sai **antes**: se o
+  servidor recusar, nada local é apagado e a sessão continua (tudo ou nada,
+  dá para tentar de novo); aceito, a sessão é encerrada (`PatientBackend.
+  clearSession`, novo — o paciente não tem endpoint de logout, e a credencial
+  de dispositivo fica no aparelho para reentrar com o PIN) e o shell volta ao
+  login com `pushAndRemoveUntil`. O `LocalProtectionNotice` passou a citar a
+  mitigação (30 dias + "Apagar meus dados").
+- **Retenção de 30 dias.** `localEventRetention` (30 dias) em
+  `core/events/local_event_log.dart`; `LocalEventLog.purgeOlderThan(cutoff)`
+  (SQL por `occurred_at < cutoff`, ISO-8601 UTC) é chamado pelo aquecimento
+  pós-primeiro-quadro do app logo depois do `open()` do banco — "evento com
+  mais de 30 dias some na próxima abertura". Falha do expurgo é engolida: a
+  próxima abertura tenta de novo.
+- **Testes.** `test/erase_my_data_test.dart` (sem sessão: não resta evento, a
+  chave some, notificações canceladas e backend não chamado; com sessão:
+  pedido enviado, sessão encerrada, volta ao login com a credencial intacta;
+  recusa do pedido não apaga nada; expurgo na abertura com evento de 31 dias e
+  outro recente), `test/events/sqflite_local_event_log_test.dart`
+  (`purgeOlderThan` e o corte de 30 dias) e `test/local_protection_notice_test.dart`
+  (o aviso agora promete o que existe). A cifra em si segue provada no
+  aparelho por `integration_test/encrypted_storage_test.dart`.
+
+**Riscos residuais e limites (documentados).**
+- **O prazo de 30 dias é proposto** (plano de 2026-11-01; §INV-03 no piloto) e
+  precisa ser confirmado no TCLE (P-04). Se mudar, troque `localEventRetention`,
+  o texto do `LocalProtectionNotice` e os documentos que citam o prazo
+  (`spec/lgpd_design.md` §0, `spec/plano_piloto.md`).
+- **Corrida aceita** (mesma de "Apagar e recomeçar"): um `deleteEverything()`
+  atrás de uma abertura em voo fecha o handle que essa abertura devolveu;
+  leituras concorrentes recebem `database_closed`. No fluxo da ação isso não
+  ocorre na prática — a confirmação vem depois de o aquecimento ter aberto o
+  banco —, e o cancelamento das notificações roda mesmo se apagar falhar.
+- **Aparelho perdido que nunca mais se conecta** não é alcançado por nenhuma
+  das duas mitigações (expiração e "Apagar meus dados" são locais); segue
+  valendo o limite da C-12.
+- O apagar local não envia a revogação do consentimento de lembretes ao
+  servidor no pilar B sem sessão — não há sessão a encerrar nem espelho a
+  alinhar; com sessão, o pedido de eliminação cobre o lado do servidor.
+

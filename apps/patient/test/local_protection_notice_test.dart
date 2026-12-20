@@ -65,15 +65,17 @@ void main() {
     expect(find.textContaining('Não empreste o celular desbloqueado.'), findsOneWidget);
   });
 
-  testWidgets('o aviso não promete expiração nem apagar', (tester) async {
+  testWidgets('o aviso promete só o que existe: expiração de 30 dias e Apagar meus dados (C-10)', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LocalProtectionNotice())));
     final texto = tester
         .widgetList<Text>(find.descendant(of: find.byType(LocalProtectionNotice), matching: find.byType(Text)))
         .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '')
         .join(' ');
     expect(texto, isNotEmpty);
-    expect(texto, isNot(contains('30 dias')));
-    expect(texto, isNot(contains('Apagar meus dados')));
+    // A frase da mitigação entrou com a C-10 (#131); antes dela o aviso não
+    // podia prometer o que não existia.
+    expect(texto, contains('30 dias'));
+    expect(texto, contains('Apagar meus dados'));
   });
 
   testWidgets('semântica: título é cabeçalho e o texto é exposto', (tester) async {

@@ -1204,6 +1204,13 @@ void main() {
         expect(scheduler.cancelled, [seeded.id]);
         final after = await store.list();
         expect(after.single.active, isFalse);
+        // O aviso de proteção local cresceu com a C-10: o estado do lembrete
+        // pode nascer abaixo da dobra, e a ListView só o constrói quando vista.
+        await tester.scrollUntilVisible(
+          find.text('Pausado'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Pausado'), findsOneWidget);
       });
     });

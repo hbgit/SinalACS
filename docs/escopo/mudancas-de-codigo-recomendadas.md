@@ -27,6 +27,13 @@ Nenhuma coleta com participantes antes destas (M-01).
 > de dispositivo vinculada ao identificador pseudônimo, login sem e-mail/CPF/
 > telefone e `SMS_GATEWAY` opcional fora de `development`. A linha segue na
 > tabela para manter os IDs estáveis; a recuperação de acesso continua em C-12.
+>
+> ✅ **C-10 entregue** (issue #131, 2026-12): "Apagar meus dados" em "Sobre",
+> disponível sem cadastro, apaga o banco local (lembretes, consentimento e a
+> trilha local de eventos), destrói a chave do Keystore e cancela as
+> notificações; com sessão do pilar B, encerra a sessão e abre o pedido de
+> eliminação existente. A trilha local expira automaticamente em 30 dias na
+> abertura do app — prazo proposto, a confirmar no TCLE (P-04).
 
 ## Portão do piloto — funcional
 

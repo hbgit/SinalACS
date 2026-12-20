@@ -176,6 +176,12 @@ abstract class PatientBackend {
   /// texto vazio ou acima de 500 caracteres.
   Future<PatientDataSubjectRequestRecord> requestDataCorrection(String details);
 
+  /// Descarta a sessão em memória (C-10, #131: "Apagar meus dados" com sessão
+  /// do pilar B encerra o acesso no app). O paciente não tem endpoint de
+  /// logout: a sessão é só o JWT em memória, e a credencial de dispositivo
+  /// continua no aparelho para entrar de novo com o PIN, se preciso.
+  void clearSession();
+
   void close();
 }
 
@@ -295,6 +301,10 @@ class MisconfiguredBackend implements PatientBackend {
   @override
   Future<PatientDataSubjectRequestRecord> requestDataCorrection(String details) async =>
       _recusar();
+
+  /// Não há sessão nenhuma para descartar; `clearSession` não fala com o servidor.
+  @override
+  void clearSession() {}
 
   /// Fechar **não** é uma chamada ao backend: não há o que fechar, e um `close`
   /// que lançasse derrubaria o `finally` de quem só queria encerrar.
@@ -598,6 +608,9 @@ class BackendClient implements PatientBackend {
       () => _client.patients.requestDataCorrection(accessToken: token, details: details),
     );
   }
+
+  @override
+  void clearSession() => _session = null;
 
   @override
   void close() => _client.close();

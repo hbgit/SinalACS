@@ -303,6 +303,13 @@ void main() {
       expect(find.text(contentLicenseLabel), findsOneWidget);
       expect(codeLicenseLabel, contains('MIT'));
       expect(contentLicenseLabel, contains('CC BY 4.0'));
+      // O aviso de proteção local cresceu com a C-10: a atribuição pode nascer
+      // abaixo da dobra, e a ListView só a constrói quando vista.
+      await tester.scrollUntilVisible(
+        find.textContaining('Atribuição:'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Atribuição: $contentAttribution'), findsOneWidget);
     });
   });

@@ -136,9 +136,10 @@ formulário externo, o serviço consta como operador no TCLE.
    (wipe remoto existente, #81).
 3. **O pilar A não é alcançado pelo wipe:** o uso é sem cadastro e os
    aparelhos não estão registrados. A eliminação dos dados locais do
-   participante depende de C-10 — a opção "Apagar meus dados", comunicada a
-   todos no encerramento junto com a orientação de que desinstalar o app
-   também apaga — e da expiração automática dos eventos locais em 30 dias.
+   participante foi entregue pela C-10 — a opção "Apagar meus dados" (em
+   "Sobre", disponível sem cadastro) e a expiração automática dos eventos
+   locais em 30 dias. No encerramento, a opção é comunicada a todos junto com
+   a orientação de que desinstalar o app também apaga.
 4. Registrar a eliminação na trilha de auditoria.
 
 Prazo para concluir o encerramento: `[A DEFINIR]`, fixado no TCLE (P-04).
