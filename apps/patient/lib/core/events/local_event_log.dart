@@ -6,9 +6,18 @@
 /// que a pessoa recebeu a orientação de maior gravidade), por isso mora no banco
 /// cifrado do app (`PatientLocalDatabase`, #136) e nunca sai do aparelho.
 ///
-/// A expiração em 30 dias e o "Apagar meus dados" são da C-10 (#131); o
-/// `deleteEverything()` do banco já leva a trilha junto.
+/// A retenção automática ([localEventRetention]) e o "Apagar meus dados" são da
+/// C-10 (#131); o `deleteEverything()` do banco já leva a trilha junto.
 library;
+
+/// Retenção automática da trilha local de eventos (C-10, #131).
+///
+/// **Prazo proposto, ajustável no TCLE (P-04):** os 30 dias vêm do plano de
+/// 2026-11-01 e de `spec/requisitos_piloto.md` §INV-03 no piloto; se o TCLE
+/// fixar outro prazo, mude aqui **e** no texto do `LocalProtectionNotice` e
+/// nos documentos que citam os 30 dias (`spec/lgpd_design.md` §0,
+/// `spec/plano_piloto.md`).
+const Duration localEventRetention = Duration(days: 30);
 
 /// Tipos de evento da trilha. Conjunto fechado: um tipo novo é uma decisão de
 /// privacidade, não um detalhe de implementação.
@@ -66,6 +75,11 @@ abstract interface class LocalEventLog {
 
   /// Os eventos gravados, do mais antigo para o mais novo.
   Future<List<LocalEvent>> list();
+
+  /// Apaga os eventos com `occurredAt` anterior a [cutoff] e devolve quantos
+  /// saíram. A retenção automática (C-10, #131) chama isto na abertura do app
+  /// com `now - localEventRetention` como corte.
+  Future<int> purgeOlderThan(DateTime cutoff);
 }
 
 /// Trilha em memória, para testes.
@@ -77,4 +91,11 @@ class InMemoryLocalEventLog implements LocalEventLog {
 
   @override
   Future<List<LocalEvent>> list() async => List.unmodifiable(_events);
+
+  @override
+  Future<int> purgeOlderThan(DateTime cutoff) async {
+    final antes = _events.length;
+    _events.removeWhere((event) => event.occurredAt.isBefore(cutoff));
+    return antes - _events.length;
+  }
 }

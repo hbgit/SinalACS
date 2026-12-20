@@ -46,8 +46,10 @@ abstract interface class DeviceCredentialStore {
   /// [WrongPinException] para PIN errado ou envelope corrompido.
   Future<DeviceCredential> unlock(String pin);
 
-  /// Apaga credencial e o estado de tentativas (o caminho de "esqueci o PIN"
-  /// e da C-10).
+  /// Apaga credencial e o estado de tentativas (o caminho de "esqueci o PIN").
+  /// O "Apagar meus dados" da C-10 (#131) NÃO passa por aqui: apaga o banco
+  /// local, não a credencial de acesso — quem pede a eliminação pode reentrar
+  /// com o PIN enquanto o pedido está em análise.
   Future<void> destroy();
 
   /// Tempo restante de bloqueio por tentativas, ou `null` se desbloqueado.

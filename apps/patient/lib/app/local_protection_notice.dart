@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
-/// Aviso do limite da cifra local do app do paciente (#136).
+/// Aviso do limite da cifra local do app do paciente (#136) e das mitigações
+/// que a C-10 (#131) entregou: a expiração automática em 30 dias dos eventos
+/// locais e a opção "Apagar meus dados".
 ///
-/// Mostrado em "Lembretes" (onde o usuário do pilar A chega) e em "Meus
-/// dados". O texto promete só o que existe: o banco local é cifrado, e isso
-/// não protege de quem usa o celular desbloqueado. Não cita expiração nem
-/// "Apagar meus dados" (C-10, #131, ainda não implementada). Usa as cores
+/// Mostrado em "Lembretes" (onde o usuário do pilar A chega), em "Sobre" e em
+/// "Meus dados". O texto promete só o que existe: o banco local é cifrado, e
+/// isso não protege de quem usa o celular desbloqueado; a mitigação da
+/// expiração/eliminação ficou de fora até a C-10 existir. Usa as cores
 /// normais do tema; cor clínica não entra aqui.
 class LocalProtectionNotice extends StatelessWidget {
   const LocalProtectionNotice({super.key});
@@ -35,7 +37,10 @@ class LocalProtectionNotice extends StatelessWidget {
           Text(
             'O que o SinalACS guarda neste celular fica cifrado. Isso protege '
             'se alguém copiar os arquivos do aparelho, mas não protege de quem '
-            'usa o seu celular desbloqueado. Não empreste o celular desbloqueado.',
+            'usa o seu celular desbloqueado. Não empreste o celular '
+            'desbloqueado. Os eventos locais são apagados sozinhos depois de '
+            '30 dias, e a opção "Apagar meus dados" apaga tudo deste aparelho '
+            'na hora.',
             style: TextStyle(color: scheme.onSurface),
           ),
         ],

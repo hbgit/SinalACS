@@ -429,6 +429,9 @@ class FakePatientBackend implements PatientBackend {
     return _appendRequest(DataSubjectRequestType.correction, details);
   }
 
+  @override
+  void clearSession() => _session = null;
+
   PatientDataSubjectRequestRecord _appendRequest(DataSubjectRequestType type, String? details) {
     final now = DateTime.now().toUtc();
     final record = PatientDataSubjectRequestRecord(

@@ -202,11 +202,36 @@ class _SinalAcsAppState extends State<SinalAcsApp> {
     // migrado/apagado e as notificações reagendadas. Nada espera por isto: nem
     // a home, nem o alerta de urgência; a falha é engolida e o aviso de
     // recuperação continua guardado para a tela de Lembretes.
+    //
+    // C-10 (#131): a mesma abertura expurga os eventos locais com mais de
+    // `localEventRetention` — "evento com mais de 30 dias some na próxima
+    // abertura". Um expurgo que falha não impede abrir: a próxima abertura
+    // tenta de novo.
     final stores = _localStores;
     if (stores != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(stores.database.open().then((_) {}, onError: (_) {}));
+        unawaited(stores.database.open().then((_) {
+          return _purgeExpiredLocalEvents(stores.events);
+        }, onError: (_) {}));
       });
+    } else if (_localEvents != null) {
+      // `late final` promove: dentro do ramo, `_localEvents` é não nulo.
+      final events = _localEvents;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_purgeExpiredLocalEvents(events));
+      });
+    }
+  }
+
+  /// Expurgo da retenção local, melhor esforço: falha de leitura ou de escrita
+  /// é engolida (o banco continua funcionando, e a próxima abertura tenta).
+  Future<void> _purgeExpiredLocalEvents(LocalEventLog events) async {
+    try {
+      await events.purgeOlderThan(
+        DateTime.now().toUtc().subtract(localEventRetention),
+      );
+    } catch (_) {
+      // Sem log de propósito: a causa pode carregar material da custódia.
     }
   }
 
@@ -252,6 +277,13 @@ class _SinalAcsAppState extends State<SinalAcsApp> {
                       // qualquer outra tela.
                       home: EducationalNoticeGate(
                         store: _educationalNotice,
+                        aboutDataActions: [
+                          EraseMyDataSection(
+                            localData: _localDataControl,
+                            scheduler: _reminderScheduler,
+                            backend: widget.backend,
+                          ),
+                        ],
                         child: PatientLoginScreen(themeController: _themeController),
                       ),
                     ),
@@ -740,7 +772,15 @@ class _PatientLoginScreenState extends State<PatientLoginScreen> {
         TextButton(
           key: const Key('login_about_link'),
           onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const AboutScreen()),
+            MaterialPageRoute(
+              builder: (_) => AboutScreen(dataActions: [
+                EraseMyDataSection(
+                  localData: RemindersScope.of(context).localData,
+                  scheduler: RemindersScope.of(context).scheduler,
+                  backend: BackendScope.of(context),
+                ),
+              ]),
+            ),
           ),
           child: const Text('Sobre o SinalACS'),
         ),
@@ -1452,6 +1492,17 @@ class _PatientHomeShellState extends State<PatientHomeShell> {
     );
   }
 
+  /// Fim de sessão pedido por "Apagar meus dados" (C-10, #131): a ação vive
+  /// dentro da tela "Sobre", empilhada sobre o shell, então voltar ao login
+  /// precisa remover a pilha inteira — o shell sem sessão não pode ficar
+  /// alcançável com "voltar".
+  void _voltarAoLogin() {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => PatientLoginScreen(themeController: widget.themeController)),
+      (_) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final content = switch (_destination) {
@@ -1517,7 +1568,7 @@ class _PatientHomeShellState extends State<PatientHomeShell> {
         selectedIndex: _navigationIndex(_destination),
         onDestinationSelected: (index) {
           if (index == 3) {
-            _showMoreDestinations(context, _select);
+            _showMoreDestinations(context, _select, onSessionEnded: _voltarAoLogin);
             return;
           }
           _select([PatientDestination.emergency, PatientDestination.triage, PatientDestination.status][index]);
@@ -3628,6 +3679,266 @@ class _PatientHeader extends StatelessWidget implements PreferredSizeWidget {
   @override Widget build(BuildContext context) => AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(eyebrow.toUpperCase(), style: TextStyle(fontSize: 10, color: context.patientRisk.accentOnSurface, fontWeight: FontWeight.bold)), Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))]), actions: const [Padding(padding: EdgeInsets.only(right: 16), child: CircleAvatar(child: Icon(Icons.person_outline)))]) ;
 }
 
-void _showMoreDestinations(BuildContext context, ValueChanged<PatientDestination> select) {
-  showModalBottomSheet<void>(context: context, builder: (sheetContext) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [ListTile(leading: const Icon(Icons.person_outline), title: const Text('Perfil clínico'), onTap: () { Navigator.pop(sheetContext); select(PatientDestination.profile); }), ListTile(key: const Key('more_library'), leading: const Icon(Icons.menu_book_outlined), title: const Text('Biblioteca de saúde'), onTap: () { Navigator.pop(sheetContext); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EducationalLibraryScreen())); }), ListTile(leading: const Icon(Icons.alarm_outlined), title: const Text('Lembretes'), onTap: () { Navigator.pop(sheetContext); select(PatientDestination.reminders); }), ListTile(leading: const Icon(Icons.privacy_tip_outlined), title: const Text('Meus dados'), onTap: () { Navigator.pop(sheetContext); select(PatientDestination.myData); }), ListTile(key: const Key('more_legal'), leading: const Icon(Icons.gavel_outlined), title: const Text('Privacidade e termos'), onTap: () { Navigator.pop(sheetContext); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LegalDocumentsScreen())); }), ListTile(leading: const Icon(Icons.tune_outlined), title: const Text('Preferências'), onTap: () { Navigator.pop(sheetContext); select(PatientDestination.settings); }), ListTile(key: const Key('more_about'), leading: const Icon(Icons.info_outline), title: const Text('Sobre'), onTap: () { Navigator.pop(sheetContext); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AboutScreen())); })]))));
+/// Ação "Apagar meus dados" (C-10, #131), disponível sem cadastro (pilar A) e
+/// com sessão (pilar B).
+///
+/// Apaga o banco local — lembretes, consentimento local e a trilha local de
+/// eventos — pela chave do `LocalDataControl` (em produção, o
+/// `PatientLocalDatabase.deleteEverything()`, que destrói também a chave do
+/// Keystore) e cancela as notificações agendadas. Com sessão ativa, abre o
+/// pedido de eliminação existente (`PatientBackend.requestDataDeletion`) e
+/// encerra a sessão; sem sessão, só o aparelho.
+///
+/// Ordem do pilar B (tudo ou nada): o pedido vai ao servidor primeiro; se ele
+/// falhar, nada local é apagado e a pessoa pode tentar de novo — apagar local
+/// e depois descobrir que o pedido não saiu deixaria o pilar B sem caminho de
+/// eliminação no servidor.
+///
+/// As dependências vêm prontas de quem monta a tela "Sobre" (a tela não
+/// conhece os escopos do app). Sem [localData], a ação não é exibida — mesmo
+/// recorte de "Apagar e recomeçar" da tela de lembretes (R12).
+class EraseMyDataSection extends StatefulWidget {
+  const EraseMyDataSection({
+    super.key,
+    this.localData,
+    this.scheduler,
+    this.backend,
+    this.onSessionEnded,
+  });
+
+  final LocalDataControl? localData;
+  final ReminderScheduler? scheduler;
+  final PatientBackend? backend;
+
+  /// Chamado depois de apagar, quando a sessão existia: quem abriu a tela
+  /// decide como voltar ao login (o shell remove a pilha inteira).
+  final VoidCallback? onSessionEnded;
+
+  @override
+  State<EraseMyDataSection> createState() => _EraseMyDataSectionState();
+}
+
+class _EraseMyDataSectionState extends State<EraseMyDataSection> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _erase() async {
+    if (_busy) return;
+    final localData = widget.localData;
+    if (localData == null) return;
+    final backend = widget.backend;
+    final hasSession = backend != null && backend.isAuthenticated;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Apagar meus dados deste aparelho?'),
+        content: Text(
+          'Tudo o que o SinalACS guarda neste aparelho será apagado agora — '
+          'lembretes, a trilha local de eventos e a chave do banco cifrado — '
+          'e não poderá ser recuperado. As notificações agendadas serão '
+          'canceladas.${hasSession ? ' Seu acesso no app será encerrado e um pedido de eliminação dos dados será enviado à coordenação do piloto.' : ''}',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('erase_my_data_cancel'),
+            style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            key: const Key('erase_my_data_confirm'),
+            style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Apagar meus dados'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    // Pilar B: o pedido de eliminação existente sai primeiro; recusa do
+    // servidor não apaga nada local (tudo ou nada, ver doc da classe).
+    if (hasSession) {
+      try {
+        await backend.requestDataDeletion();
+      } on BackendFailure catch (failure) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = failure.message;
+        });
+        return;
+      }
+    }
+
+    // Apagar local + cancelar notificações (M1: o cancelamento roda mesmo se
+    // apagar falhar, como em `_resetLocalData`).
+    try {
+      try {
+        await localData.deleteEverything();
+      } finally {
+        try {
+          await widget.scheduler?.cancelAll();
+        } catch (_) {
+          // Cancelar é melhor esforço: não muda o desfecho do apagar.
+        }
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Não foi possível apagar os dados deste aparelho. Tente de novo.';
+      });
+      return;
+    }
+
+    // Sessão encerrada (C-10): o JWT sai da memória; a credencial de
+    // dispositivo continua no aparelho para entrar de novo com o PIN.
+    backend?.clearSession();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          hasSession
+              ? 'Dados deste aparelho apagados. O pedido de eliminação foi enviado.'
+              : 'Dados deste aparelho apagados.',
+        ),
+      ),
+    );
+    widget.onSessionEnded?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.localData == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton.icon(
+          key: const Key('erase_my_data_button'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 52)),
+          onPressed: _busy ? null : _erase,
+          icon: const Icon(Icons.delete_outline),
+          label: const Text('Apagar meus dados'),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                key: const Key('erase_my_data_error'),
+                style: TextStyle(
+                  color: context.patientRisk.dangerOnSurface,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+void _showMoreDestinations(
+  BuildContext context,
+  ValueChanged<PatientDestination> select, {
+  VoidCallback? onSessionEnded,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: const Text('Perfil clínico'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                select(PatientDestination.profile);
+              },
+            ),
+            ListTile(
+              key: const Key('more_library'),
+              leading: const Icon(Icons.menu_book_outlined),
+              title: const Text('Biblioteca de saúde'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const EducationalLibraryScreen()),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.alarm_outlined),
+              title: const Text('Lembretes'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                select(PatientDestination.reminders);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.privacy_tip_outlined),
+              title: const Text('Meus dados'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                select(PatientDestination.myData);
+              },
+            ),
+            ListTile(
+              key: const Key('more_legal'),
+              leading: const Icon(Icons.gavel_outlined),
+              title: const Text('Privacidade e termos'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const LegalDocumentsScreen()),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.tune_outlined),
+              title: const Text('Preferências'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                select(PatientDestination.settings);
+              },
+            ),
+            ListTile(
+              key: const Key('more_about'),
+              leading: const Icon(Icons.info_outline),
+              title: const Text('Sobre'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AboutScreen(dataActions: [
+                      // C-10 (#131): com sessão do pilar B, "Apagar meus dados"
+                      // também encerra a sessão e volta ao login.
+                      EraseMyDataSection(
+                        localData: RemindersScope.of(context).localData,
+                        scheduler: RemindersScope.of(context).scheduler,
+                        backend: BackendScope.of(context),
+                        onSessionEnded: onSessionEnded,
+                      ),
+                    ]),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
